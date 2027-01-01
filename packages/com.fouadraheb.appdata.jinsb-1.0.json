@@ -1,0 +1,33 @@
+{
+ "id": "com.fouadraheb.appdata.jinsb",
+ "name": "AppData",
+ "version": "1.0",
+ "author": "Fouad Raheb (jinsb port)",
+ "description": "从 App 图标菜单取用应用数据容器：读取 bundle id 与数据目录路径，复制到剪贴板，可交给 Filza / 文件 App 打开。",
+ "section": "Tools",
+ "prefs": [
+  {
+   "key": "menu",
+   "title": "在图标菜单显示 AppData",
+   "kind": "switch",
+   "default": true
+  },
+  {
+   "key": "copy",
+   "title": "打开时复制数据目录路径",
+   "kind": "switch",
+   "default": true
+  },
+  {
+   "key": "alert",
+   "title": "打开时弹窗显示信息",
+   "kind": "switch",
+   "default": true
+  },
+  {
+   "kind": "note",
+   "title": "jinsb 用户源只跑 JS 脚本，无法搬 AppData 原版整套界面；此版取用数据容器路径这一核心能力。"
+  }
+ ],
+ "script": "// AppData for jinsb — 从 App 图标菜单取用应用数据容器。\n// jinsb 用户源是 JavaScript，脚本跑在 SpringBoard 里；这里重写 AppData 的核心：\n// 读应用的 bundle id / 数据容器路径，复制到剪贴板，并可弹窗显示，交给 Filza / 文件 App 打开。\n// 原版 AppData 的整套 UIKit 界面（改图标名、清缓存、卸载保留数据等）依赖原生代码，\n// jinsb 用户源无法整搬，这里保留“拿得到数据目录”这条最核心、最有用的能力。\n\nconst TYPE = \"com.fouadraheb.appdata.jinsb\";\n\nlog(\"AppData(jinsb) 启动：\", device.model, \"iOS\", device.system);\n\n// 找到某个 bundle id 的 LSApplicationProxy\nfunction proxyFor(bundleId) {\n  try {\n    const ws = cls(\"LSApplicationWorkspace\").defaultWorkspace();\n    const apps = ws.allInstalledApplications();\n    const n = apps.count();\n    for (let i = 0; i < n; i++) {\n      const p = apps.objectAtIndex_(i);\n      let bid = \"\";\n      try { bid = String(p.bundleIdentifier()); } catch (e) {}\n      if (bid === String(bundleId)) return p;\n    }\n  } catch (e) { log(\"proxyFor:\", e); }\n  return null;\n}\n\n// 数据容器路径\nfunction dataPath(p) {\n  try { const u = p.dataContainerURL(); if (u) return String(u.path()); } catch (e) {}\n  try { const u = p.containerURL(); if (u) return String(u.path()); } catch (e) {}\n  return \"?\";\n}\n\n// bundle 路径（app 本体）\nfunction bundlePath(p) {\n  try { const u = p.bundleURL(); if (u) return String(u.path()); } catch (e) {}\n  return \"?\";\n}\n\n// 构造一个自定义快捷菜单项\nfunction makeItem() {\n  try {\n    const C = cls(\"SBSApplicationShortcutItem\");\n    if (!C) return null;\n    const it = C.alloc().init();\n    it.setType_(TYPE);\n    it.setLocalizedTitle_(\"AppData\");\n    try {\n      const ic = cls(\"UIApplicationShortcutIcon\").iconWithTemplateImageName_(\"folder\");\n      if (ic) it.setIcon_(ic);\n    } catch (e) {}\n    return it;\n  } catch (e) { log(\"makeItem:\", e); return null; }\n}\n\n// 顶层视图控制器（用于弹窗）\nfunction topVC() {\n  try {\n    const app = cls(\"UIApplication\").sharedApplication();\n    let win = null;\n    try { win = app.keyWindow(); } catch (e) {}\n    if (!win) {\n      try {\n        const ws = app.windows();\n        const n = ws.count();\n        for (let i = 0; i < n; i++) {\n          const w = ws.objectAtIndex_(i);\n          let key = false;\n          try { key = !!w.isKeyWindow(); } catch (e) {}\n          if (key) { win = w; break; }\n        }\n      } catch (e) {}\n    }\n    if (!win) return null;\n    let vc = win.rootViewController();\n    while (vc) {\n      let pv = null;\n      try { pv = vc.presentedViewController(); } catch (e) {}\n      if (!pv) break;\n      vc = pv;\n    }\n    return vc;\n  } catch (e) { return null; }\n}\n\n// 弹窗显示信息（需要 jinsb 的 block 回调；不可用就静默降级为只复制/日志）\nfunction showInfo(bundleId, path, bpath) {\n  try {\n    if (typeof callback !== \"function\") return false;\n    const ac = cls(\"UIAlertController\").alertControllerWithTitle_message_preferredStyle_(\n      \"AppData\",\n      \"Bundle: \" + bundleId + \"\\n\\n数据目录:\\n\" + path + \"\\n\\nApp 包:\\n\" + bpath,\n      1\n    );\n    if (!ac) return false;\n    const copyAct = cls(\"UIAlertAction\").actionWithTitle_style_handler_(\n      \"复制数据目录\", 0, callback(() => {\n        try { cls(\"UIPasteboard\").generalPasteboard().setString_(path); } catch (e) {}\n      })\n    );\n    if (copyAct) ac.addAction_(copyAct);\n    const closeAct = cls(\"UIAlertAction\").actionWithTitle_style_handler_(\n      \"关闭\", 1, callback(() => {})\n    );\n    if (closeAct) ac.addAction_(closeAct);\n    const vc = topVC();\n    if (!vc) return false;\n    vc.presentViewController_animated_completion_(ac, true, null);\n    return true;\n  } catch (e) { log(\"showInfo:\", e); return false; }\n}\n\n// 1) 往图标长按菜单里插一项 AppData\nhook(\"SBIconView\", \"setApplicationShortcutItems:\", (self, orig, items) => {\n  try {\n    if (!pref(\"menu\")) return orig(items);\n    const it = makeItem();\n    if (!it) return orig(items);\n    const base = items || cls(\"NSArray\").array();\n    const arr = cls(\"NSMutableArray\").arrayWithArray_(base);\n    arr.insertObject_atIndex_(it, 0);\n    return orig(arr);\n  } catch (e) { log(\"setItems:\", e); return orig(items); }\n});\n\n// 2) 点 AppData 这项时：取数据目录、复制、弹窗\nhook(\"+SBIconView\", \"activateShortcut:withBundleIdentifier:forIconView:\", (self, orig, item, bundleId, iconView) => {\n  try {\n    let t = \"\";\n    try { t = String(item.type()); } catch (e) {}\n    if (t === TYPE) {\n      const p = proxyFor(bundleId);\n      const path = p ? dataPath(p) : \"?\";\n      const bpath = p ? bundlePath(p) : \"?\";\n      if (pref(\"copy\")) {\n        try { cls(\"UIPasteboard\").generalPasteboard().setString_(path); } catch (e) {}\n      }\n      log(\"AppData:\", String(bundleId), \"\\n  数据目录=\", path, \"\\n  App包=\", bpath);\n      if (pref(\"alert\")) showInfo(String(bundleId), path, bpath);\n      return;\n    }\n  } catch (e) { log(\"activate:\", e); }\n  return orig(item, bundleId, iconView);\n});\n\nlog(\"AppData(jinsb) 就绪：长按任意 App 图标 → AppData\");\n"
+}
