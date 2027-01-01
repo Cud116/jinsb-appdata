@@ -1,0 +1,18 @@
+{
+ "name": "AppData",
+ "description": "在 App 图标菜单里查看/取用应用数据目录（jinsb 版）。",
+ "packages": [
+  {
+   "id": "com.fouadraheb.appdata.jinsb",
+   "name": "AppData",
+   "version": "1.0",
+   "author": "Fouad Raheb (jinsb port)",
+   "description": "从 App 图标菜单取用应用数据容器：读取 bundle id 与数据目录路径，复制到剪贴板，可交给 Filza / 文件 App 打开。",
+   "section": "Tools",
+   "file": "packages/com.fouadraheb.appdata.jinsb-1.0.json",
+   "sha256": "b910dca1c2c81e16c6a55cde7f169f9e2ba1e9a9e24b1b73bca717dee56deb28",
+   "icon": "icons/com.fouadraheb.appdata.jinsb.png"
+  }
+ ],
+ "icon": "icon.png"
+}
